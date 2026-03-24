@@ -1,18 +1,20 @@
 package com.mindhub.homebanking.services;
 
 import com.mindhub.homebanking.models.Client;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 import java.util.List;
 
 public interface ClientService {
 
-    public List<Client> getAllClients();
+    List<Client> getAllClients();
 
-    public Client getClientById (long id);
+    Client getClientById (long id);
 
-    public Client getClientByEmail(String email);
+    Client getClientByEmail(String email);
 
-    public void  saveClient(Client client);
+    void saveClient(Client client);
 
-
+    Page<Client> getAllClients(Pageable pageable);
 }

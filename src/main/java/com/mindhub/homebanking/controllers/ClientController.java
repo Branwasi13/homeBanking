@@ -1,6 +1,7 @@
 package com.mindhub.homebanking.controllers;
 
 import com.mindhub.homebanking.dtos.ClientDTO;
+import com.mindhub.homebanking.dtos.PageResponse;
 import com.mindhub.homebanking.dtos.request.ClientRegisterRequest;
 import com.mindhub.homebanking.models.Account;
 import com.mindhub.homebanking.models.AccountType;
@@ -9,6 +10,9 @@ import com.mindhub.homebanking.services.AccountService;
 import com.mindhub.homebanking.services.ClientService;
 import com.mindhub.homebanking.utils.CardUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -37,6 +41,16 @@ public class ClientController {
     @GetMapping("/api/clients")
     public List<ClientDTO> getClients(){
         return clientService.getAllClients().stream().map(ClientDTO::new).collect(toList());
+    }
+
+    @GetMapping("/api/clients/paged")
+    public PageResponse<ClientDTO> getClientsPaged(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size){
+        Pageable pageable = PageRequest.of(page, size);
+        Page<Client> clientsPage = clientService.getAllClients(pageable);
+        Page<ClientDTO> dtoPage = clientsPage.map(ClientDTO::new);
+        return new PageResponse<>(dtoPage);
     }
 
     @GetMapping("/api/clients/{id}")

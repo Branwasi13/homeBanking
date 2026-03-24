@@ -4,6 +4,8 @@ import com.mindhub.homebanking.models.Loan;
 import com.mindhub.homebanking.repositories.LoanRepository;
 import com.mindhub.homebanking.services.LoanService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -31,5 +33,10 @@ public class LoanServiceImplementation implements LoanService {
     @Override
     public List<Loan> getAllLoans(){
         return loanRepository.findAll();
+    }
+
+    @Override
+    public Page<Loan> getAllLoans(Pageable pageable){
+        return loanRepository.findAll(pageable);
     }
 }

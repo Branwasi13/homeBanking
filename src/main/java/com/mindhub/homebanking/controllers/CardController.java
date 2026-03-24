@@ -2,7 +2,7 @@ package com.mindhub.homebanking.controllers;
 
 
 import com.mindhub.homebanking.dtos.CardDTO;
-import com.mindhub.homebanking.dtos.LoanDTO;
+import com.mindhub.homebanking.dtos.PageResponse;
 import com.mindhub.homebanking.models.Card;
 import com.mindhub.homebanking.models.CardColor;
 import com.mindhub.homebanking.models.CardType;
@@ -12,6 +12,9 @@ import com.mindhub.homebanking.services.CardService;
 import com.mindhub.homebanking.services.ClientService;
 import com.mindhub.homebanking.utils.CardUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -81,6 +84,16 @@ public class CardController {
     @GetMapping("/api/cards")
     public List<CardDTO> getLoans(){
         return cardService.getAllCards().stream().map(CardDTO::new).collect(toList());
+    }
+
+    @GetMapping("/api/cards/paged")
+    public PageResponse<CardDTO> getCardsPaged(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size){
+        Pageable pageable = PageRequest.of(page, size);
+        Page<Card> cardsPage = cardService.getAllCards(pageable);
+        Page<CardDTO> dtoPage = cardsPage.map(CardDTO::new);
+        return new PageResponse<>(dtoPage);
     }
 
 }

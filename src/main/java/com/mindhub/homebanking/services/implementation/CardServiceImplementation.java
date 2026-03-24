@@ -4,6 +4,8 @@ import com.mindhub.homebanking.models.Card;
 import com.mindhub.homebanking.repositories.CardRepository;
 import com.mindhub.homebanking.services.CardService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -33,5 +35,10 @@ public class CardServiceImplementation implements CardService {
     @Override
     public List<Card> getAllCards (){
         return cardRepository.findAll();
+    }
+
+    @Override
+    public Page<Card> getAllCards(Pageable pageable){
+        return cardRepository.findAll(pageable);
     }
 }

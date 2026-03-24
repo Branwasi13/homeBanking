@@ -1,18 +1,21 @@
 package com.mindhub.homebanking.services;
 
 import com.mindhub.homebanking.models.Card;
-import com.mindhub.homebanking.models.Loan;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 import java.util.List;
 
 
 public interface CardService {
 
-    public void saveCard(Card card);
+    void saveCard(Card card);
 
-    public Card getCardById(Long id);
+    Card getCardById(Long id);
 
     Card getCardByNumber(String number);
 
     List<Card> getAllCards();
+
+    Page<Card> getAllCards(Pageable pageable);
 }
