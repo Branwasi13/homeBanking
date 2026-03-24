@@ -7,7 +7,8 @@ import com.itextpdf.text.Paragraph;
 import com.itextpdf.text.pdf.PdfPTable;
 import com.itextpdf.text.pdf.PdfWriter;
 import com.mindhub.homebanking.dtos.FilteredTransationDTO;
-import com.mindhub.homebanking.dtos.PaymentsDTO;
+import com.mindhub.homebanking.dtos.request.PaymentsRequest;
+import com.mindhub.homebanking.dtos.request.TransactionRequest;
 import com.mindhub.homebanking.models.*;
 import com.mindhub.homebanking.services.AccountService;
 import com.mindhub.homebanking.services.CardService;
@@ -18,6 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.FileNotFoundException;
@@ -48,40 +50,34 @@ public class TransactionController {
 
     @Transactional
     @PostMapping("/api/clients/current/accounts/transactions")
-    public ResponseEntity<Object> newTransaction(@RequestParam Double amount, @RequestParam String description, @RequestParam String originAccount, @RequestParam String destinyAccount, Authentication authentication) {
+    public ResponseEntity<Object> newTransaction(@Validated @RequestBody TransactionRequest request, Authentication authentication) {
 
-        Account newOriginAccount = accountService.findByNumber(originAccount);
-        Account newDestinyAccount = accountService.findByNumber(destinyAccount);
+        Account newOriginAccount = accountService.findByNumber(request.getOriginAccount());
+        Account newDestinyAccount = accountService.findByNumber(request.getDestinyAccount());
 
-        if (amount <= 0) {
-            return new ResponseEntity<>("Invalid amount", HttpStatus.FORBIDDEN);
-        }
-        if ( description.isEmpty() || originAccount.isEmpty() || destinyAccount.isEmpty()) {
-            return new ResponseEntity<>("Missing data", HttpStatus.FORBIDDEN);
-        }
-        if (originAccount.equals(destinyAccount)) {
-            return new ResponseEntity<>("Same account´s", HttpStatus.FORBIDDEN);
+        if (request.getOriginAccount().equals(request.getDestinyAccount())) {
+            return new ResponseEntity<>("Same account's", HttpStatus.FORBIDDEN);
         }
         if (newOriginAccount == null) {
-            return new ResponseEntity<>("Origin account doesn´t exist", HttpStatus.FORBIDDEN);
+            return new ResponseEntity<>("Origin account doesn't exist", HttpStatus.FORBIDDEN);
         }
         if (newDestinyAccount == null) {
-            return new ResponseEntity<>("Destiny account doesn´t exist", HttpStatus.FORBIDDEN);
+            return new ResponseEntity<>("Destiny account doesn't exist", HttpStatus.FORBIDDEN);
         }
-        if(newOriginAccount.getBalance() < amount){
+        if(newOriginAccount.getBalance() < request.getAmount()){
             return new ResponseEntity<>("Not enough money", HttpStatus.FORBIDDEN);
         }
 
-        Double balanceCredit = newDestinyAccount.getBalance() + amount;
-        Double balanceDebit = newOriginAccount.getBalance() - amount;
+        Double balanceCredit = newDestinyAccount.getBalance() + request.getAmount();
+        Double balanceDebit = newOriginAccount.getBalance() - request.getAmount();
 
-        Transaction debitTransaction = new Transaction(DEBIT,-amount,description + " go to " + destinyAccount,LocalDateTime.now(),newOriginAccount,balanceDebit);
-        Transaction creditTransaction = new Transaction(CREDIT,amount,description + " from " + originAccount,LocalDateTime.now(),newDestinyAccount, balanceCredit);
+        Transaction debitTransaction = new Transaction(DEBIT, -request.getAmount(), request.getDescription() + " go to " + request.getDestinyAccount(), LocalDateTime.now(), newOriginAccount, balanceDebit);
+        Transaction creditTransaction = new Transaction(CREDIT, request.getAmount(), request.getDescription() + " from " + request.getOriginAccount(), LocalDateTime.now(), newDestinyAccount, balanceCredit);
 
-        transactionService.saveTransaction (debitTransaction);
-        transactionService.saveTransaction (creditTransaction);
-        newOriginAccount.setBalance(newOriginAccount.getBalance() - amount);
-        newDestinyAccount.setBalance(newDestinyAccount.getBalance() + amount);
+        transactionService.saveTransaction(debitTransaction);
+        transactionService.saveTransaction(creditTransaction);
+        newOriginAccount.setBalance(newOriginAccount.getBalance() - request.getAmount());
+        newDestinyAccount.setBalance(newDestinyAccount.getBalance() + request.getAmount());
         accountService.saveAccount(newOriginAccount);
         accountService.saveAccount(newDestinyAccount);
 
@@ -91,42 +87,25 @@ public class TransactionController {
 
     @Transactional
     @PostMapping("/api/clients/current/transactions/payments")
-    public ResponseEntity<Object> newPayments(@RequestBody PaymentsDTO paymentsDTO){
+    public ResponseEntity<Object> newPayments(@Validated @RequestBody PaymentsRequest request){
 
-        Card cardNumber = cardService.getCardByNumber(paymentsDTO.getNumber());
+        Card cardNumber = cardService.getCardByNumber(request.getNumber());
 
-        if (paymentsDTO.getNumber().isEmpty()) {
-            return new ResponseEntity<>("the card number field is empty", HttpStatus.FORBIDDEN);
-        }
         if(cardNumber == null){
             return new ResponseEntity<>("The card number entered is not valid", HttpStatus.FORBIDDEN);
         }
-        if(paymentsDTO.getCardHolder().isEmpty()){
-            return new ResponseEntity<>("missing card name", HttpStatus.FORBIDDEN);
-        }
-        if(!Objects.equals(paymentsDTO.getCardHolder(), cardNumber.getCardHolder()) ){
+        if(!Objects.equals(request.getCardHolder(), cardNumber.getCardHolder()) ){
             return new ResponseEntity<>("the card holder and the card number not match", HttpStatus.FORBIDDEN);
         }
-        if(!Objects.equals(paymentsDTO.getCvv(), cardNumber.getCvv())){
+        if(!Objects.equals(request.getCvv(), cardNumber.getCvv())){
             return new ResponseEntity<>("the card number and the cvv do not match", HttpStatus.FORBIDDEN);
-        }
-        if (paymentsDTO.getAmount() <= 0 ){
-            return new ResponseEntity<>("invalid amount", HttpStatus.FORBIDDEN);
-        }
-
-        if (paymentsDTO.getThruDate().isEmpty()){
-            return new ResponseEntity<>("the date is empty", HttpStatus.FORBIDDEN);
         }
 
         int dateYear = cardNumber.getFromDate().getYear();
         int dateMonth = cardNumber.getFromDate().getMonthValue();
-        String myDate;
-        if(dateMonth < 10){
-            myDate = "0" + dateMonth + "/" + dateYear;
-        }else {
-            myDate = dateMonth + "/" + dateYear;
-        }
-        if (!myDate.equals(paymentsDTO.getThruDate())){
+        String myDate = dateMonth < 10 ? "0" + dateMonth + "/" + dateYear : dateMonth + "/" + dateYear;
+        
+        if (!myDate.equals(request.getThruDate())){
             return new ResponseEntity<>("the dates do not belong to an associated card", HttpStatus.FORBIDDEN);
         }
 
@@ -134,13 +113,13 @@ public class TransactionController {
         if(accountOrigin == null){
             return new ResponseEntity<>("account does not exist", HttpStatus.FORBIDDEN);
         }
-        if (paymentsDTO.getAmount() > accountOrigin.getBalance()){
+        if (request.getAmount() > accountOrigin.getBalance()){
             return new ResponseEntity<>("you have no money in the account", HttpStatus.FORBIDDEN);
         }
 
-        transactionService.saveTransaction(new Transaction(TransactionType.DEBIT,- paymentsDTO.getAmount(),paymentsDTO.getDescription(),LocalDateTime.now(),accountOrigin));
-        accountOrigin.setBalance(accountOrigin.getBalance() - paymentsDTO.getAmount());
-        return new ResponseEntity<>("success",HttpStatus.CREATED);
+        transactionService.saveTransaction(new Transaction(TransactionType.DEBIT, -request.getAmount(), request.getDescription(), LocalDateTime.now(), accountOrigin));
+        accountOrigin.setBalance(accountOrigin.getBalance() - request.getAmount());
+        return new ResponseEntity<>("success", HttpStatus.CREATED);
     }
 
     @PostMapping("/api/transactions/filtered")

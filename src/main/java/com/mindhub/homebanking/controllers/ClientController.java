@@ -1,6 +1,7 @@
 package com.mindhub.homebanking.controllers;
 
 import com.mindhub.homebanking.dtos.ClientDTO;
+import com.mindhub.homebanking.dtos.request.ClientRegisterRequest;
 import com.mindhub.homebanking.models.Account;
 import com.mindhub.homebanking.models.AccountType;
 import com.mindhub.homebanking.models.Client;
@@ -12,6 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
@@ -44,28 +46,24 @@ public class ClientController {
 
 
     @PostMapping("/api/clients")
-    public ResponseEntity<Object> register(
-            @RequestParam String firstName, @RequestParam String lastName,
-            @RequestParam String email, @RequestParam String password){
-        if (firstName.isEmpty() || lastName.isEmpty() || email.isEmpty() || password.isEmpty()) {
-            return new ResponseEntity<>("Missing data", HttpStatus.FORBIDDEN);
-        }
-
-        if (clientService.getClientByEmail(email) !=  null) {
+    public ResponseEntity<Object> register(@Validated @RequestBody ClientRegisterRequest request){
+        
+        if (clientService.getClientByEmail(request.getEmail()) !=  null) {
             return new ResponseEntity<>("email already in use", HttpStatus.FORBIDDEN);
-        }
-
-        if(password.length() < 8){
-            return new ResponseEntity<>("the password cannot be less than 8 characters", HttpStatus.FORBIDDEN);
         }
 
         String accountNumber = CardUtils.getAccountNumber();
 
-        Client newClient = new Client(firstName, lastName, email, passwordEncoder.encode(password));
+        Client newClient = new Client(
+            request.getFirstName(), 
+            request.getLastName(), 
+            request.getEmail(), 
+            passwordEncoder.encode(request.getPassword())
+        );
 
         clientService.saveClient(newClient);
 
-        accountService.saveAccount(new Account(accountNumber,0.0, LocalDateTime.now(),newClient, AccountType.CURRENT,true));
+        accountService.saveAccount(new Account(accountNumber, 0.0, LocalDateTime.now(), newClient, AccountType.CURRENT, true));
 
         return new ResponseEntity<>(HttpStatus.CREATED);
     }
