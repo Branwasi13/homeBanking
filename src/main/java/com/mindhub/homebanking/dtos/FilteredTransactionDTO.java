@@ -2,15 +2,15 @@ package com.mindhub.homebanking.dtos;
 
 import java.time.LocalDateTime;
 
-
-public class FilteredTransationDTO {
+public class FilteredTransactionDTO {
     private LocalDateTime fromDate;
     private LocalDateTime toDate;
     private String clientAccount;
 
-    public FilteredTransationDTO(){};
+    public FilteredTransactionDTO() {
+    }
 
-    public FilteredTransationDTO(LocalDateTime fromDate, LocalDateTime toDate, String clientAccount) {
+    public FilteredTransactionDTO(LocalDateTime fromDate, LocalDateTime toDate, String clientAccount) {
         this.fromDate = fromDate;
         this.toDate = toDate;
         this.clientAccount = clientAccount;

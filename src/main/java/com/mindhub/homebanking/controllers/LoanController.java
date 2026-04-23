@@ -4,9 +4,16 @@ import com.mindhub.homebanking.dtos.LoanDTO;
 import com.mindhub.homebanking.dtos.PageResponse;
 import com.mindhub.homebanking.dtos.request.CreateLoanRequest;
 import com.mindhub.homebanking.dtos.request.LoanApplicationRequest;
-import com.mindhub.homebanking.models.*;
-import com.mindhub.homebanking.services.*;
-import org.springframework.beans.factory.annotation.Autowired;
+import com.mindhub.homebanking.models.Account;
+import com.mindhub.homebanking.models.Client;
+import com.mindhub.homebanking.models.ClientLoan;
+import com.mindhub.homebanking.models.Loan;
+import com.mindhub.homebanking.models.Transaction;
+import com.mindhub.homebanking.services.AccountService;
+import com.mindhub.homebanking.services.ClientLoanService;
+import com.mindhub.homebanking.services.ClientService;
+import com.mindhub.homebanking.services.LoanService;
+import com.mindhub.homebanking.services.TransactionService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -25,84 +32,87 @@ import static com.mindhub.homebanking.models.ClientLoan.interestLoan;
 import static com.mindhub.homebanking.models.TransactionType.CREDIT;
 import static java.util.stream.Collectors.toList;
 
-
 @RestController
 public class LoanController {
-    @Autowired
-    private ClientService clientService;
+    private final ClientService clientService;
+    private final AccountService accountService;
+    private final ClientLoanService clientLoanService;
+    private final TransactionService transactionService;
+    private final LoanService loanService;
 
-    @Autowired
-    private AccountService accountService;
-
-    @Autowired
-    private ClientLoanService clientLoanService;
-
-    @Autowired
-    private TransactionService transactionService;
-
-    @Autowired
-    private LoanService loanService;
+    public LoanController(
+            ClientService clientService,
+            AccountService accountService,
+            ClientLoanService clientLoanService,
+            TransactionService transactionService,
+            LoanService loanService
+    ) {
+        this.clientService = clientService;
+        this.accountService = accountService;
+        this.clientLoanService = clientLoanService;
+        this.transactionService = transactionService;
+        this.loanService = loanService;
+    }
 
     @Transactional
     @PostMapping("/api/loans")
     public ResponseEntity<Object> addLoan(@Validated @RequestBody LoanApplicationRequest request, Authentication authentication) {
+        Client currentClient = getAuthenticatedClient(authentication);
+        Account destinationAccount = accountService.findByNumber(request.getDestinyAccount());
+        Loan loan = loanService.findLoanById(request.getId());
 
-        Client currentClient = clientService.getClientByEmail(authentication.getName());
-
-        Account destinyAccount = accountService.findByNumber(request.getDestinyAccount());
-
-        Loan loanId = loanService.findLoanById(request.getId());
-
-        if(destinyAccount == null){
-            return new ResponseEntity<>("account doesn't exist", HttpStatus.FORBIDDEN);
+        if (destinationAccount == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Account doesn't exist");
+        }
+        if (loan == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("The type of loan does not exist");
+        }
+        if (request.getAmount() > loan.getMaxAmount()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Amount limit exceeded");
+        }
+        if (!loan.getPayments().contains(request.getPayments())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Payments not allowed");
+        }
+        if (!currentClient.getAccounts().contains(destinationAccount)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Destination account doesn't belong to the authenticated client");
         }
 
-        if (loanId == null) {
-            return new ResponseEntity<>("The type of loan does not exist", HttpStatus.FORBIDDEN);
+        boolean hasSameLoan = currentClient.getClientLoans().stream()
+                .anyMatch(clientLoan -> clientLoan.getLoan().equals(loan));
+        if (hasSameLoan) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("You already have an active " + loan.getName());
         }
 
-        if(request.getAmount() > loanId.getMaxAmount()){
-            return new ResponseEntity<>("Amount limit exceeded", HttpStatus.FORBIDDEN);
-        }
-
-        if(!loanId.getPayments().contains(request.getPayments())){
-            return new ResponseEntity<>("Payments not allowed", HttpStatus.FORBIDDEN);
-        }
-
-        if(!currentClient.getAccounts().contains(destinyAccount)){
-            return new ResponseEntity<>("Destiny account doesn't match with client user", HttpStatus.FORBIDDEN);
-        }
-
-        if (currentClient.getClientLoans().stream().anyMatch(clientLoan -> clientLoan.getLoan() == loanId)) {
-            return new ResponseEntity<>("You already have an active "+ loanId.getName(), HttpStatus.FORBIDDEN);
-        }
-
-        Double balanceCredit = destinyAccount.getBalance() + request.getAmount();
-
-        Transaction creditTransaction = new Transaction(CREDIT, request.getAmount(), loanId.getName()+ " loan approved", LocalDateTime.now(), destinyAccount, balanceCredit);
+        double updatedBalance = destinationAccount.getBalance() + request.getAmount();
+        Transaction creditTransaction = new Transaction(
+                CREDIT,
+                request.getAmount(),
+                loan.getName() + " loan approved",
+                LocalDateTime.now(),
+                destinationAccount,
+                updatedBalance
+        );
 
         transactionService.saveTransaction(creditTransaction);
+        destinationAccount.setBalance(updatedBalance);
+        accountService.saveAccount(destinationAccount);
 
-        destinyAccount.setBalance(destinyAccount.getBalance() + request.getAmount());
-
-        ClientLoan clientLoan = new ClientLoan(request.getAmount(), request.getPayments(), currentClient, loanId);
-
-        interestLoan(loanId, clientLoan);
-
+        ClientLoan clientLoan = new ClientLoan(request.getAmount(), request.getPayments(), currentClient, loan);
+        interestLoan(loan, clientLoan);
         clientLoanService.saveClientLoan(clientLoan);
 
-        return new ResponseEntity<>("Loan approved", HttpStatus.CREATED);
+        return ResponseEntity.status(HttpStatus.CREATED).body("Loan approved");
     }
 
     @GetMapping("/api/loans")
-    public List<LoanDTO> getLoans(){
+    public List<LoanDTO> getLoans() {
         return loanService.getAllLoans().stream().map(LoanDTO::new).collect(toList());
     }
 
     @GetMapping("/api/loans/paged")
     public PageResponse<LoanDTO> getLoansPaged(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size){
+            @RequestParam(defaultValue = "10") int size) {
         Pageable pageable = PageRequest.of(page, size);
         Page<Loan> loansPage = loanService.getAllLoans(pageable);
         Page<LoanDTO> dtoPage = loansPage.map(LoanDTO::new);
@@ -110,23 +120,29 @@ public class LoanController {
     }
 
     @PostMapping("/api/admin/loans")
-    public ResponseEntity<String> addAdminLoan(@Validated @RequestBody CreateLoanRequest request, Authentication authentication){
+    public ResponseEntity<String> addAdminLoan(@Validated @RequestBody CreateLoanRequest request, Authentication authentication) {
+        Client currentClient = getAuthenticatedClient(authentication);
 
-        Client adminAuthentication = clientService.getClientByEmail(authentication.getName());
-        if(adminAuthentication == null){
-            return new ResponseEntity<>("missing admin authentication", HttpStatus.FORBIDDEN);
+        if (currentClient == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Missing admin authentication");
+        }
+        if (!currentClient.getEmail().contains("@admin.com")) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("You do not have the admin role");
         }
 
-        if(!adminAuthentication.getEmail().contains("@admin.com")){
-            return new ResponseEntity<>("you do not have the admin role", HttpStatus.FORBIDDEN);
-        }
-
-        if(loanService.getAllLoans().stream().map(Loan::getName).collect(Collectors.toSet()).contains(request.getName())){
-            return new ResponseEntity<>("same name of previous loan", HttpStatus.FORBIDDEN);
+        boolean loanNameAlreadyExists = loanService.getAllLoans().stream()
+                .map(Loan::getName)
+                .collect(Collectors.toSet())
+                .contains(request.getName());
+        if (loanNameAlreadyExists) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("A loan with that name already exists");
         }
 
         loanService.saveLoan(new Loan(request.getName(), request.getMaxAmount(), request.getPayments()));
+        return ResponseEntity.status(HttpStatus.CREATED).build();
+    }
 
-        return new ResponseEntity<>(HttpStatus.CREATED);
+    private Client getAuthenticatedClient(Authentication authentication) {
+        return clientService.getClientByEmail(authentication.getName());
     }
 }

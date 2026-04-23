@@ -7,11 +7,9 @@ import com.mindhub.homebanking.models.Card;
 import com.mindhub.homebanking.models.CardColor;
 import com.mindhub.homebanking.models.CardType;
 import com.mindhub.homebanking.models.Client;
-import com.mindhub.homebanking.repositories.CardRepository;
 import com.mindhub.homebanking.services.CardService;
 import com.mindhub.homebanking.services.ClientService;
 import com.mindhub.homebanking.utils.CardUtils;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -27,73 +25,88 @@ import static java.util.stream.Collectors.toList;
 
 @RestController
 public class CardController {
+    private static final long MAX_CARDS_PER_TYPE = 3;
 
-    @Autowired
-    private CardRepository cardRepository;
-    @Autowired
-    private ClientService clientService;
+    private final ClientService clientService;
+    private final CardService cardService;
 
-    @Autowired
-    private CardService cardService;
+    public CardController(ClientService clientService, CardService cardService) {
+        this.clientService = clientService;
+        this.cardService = cardService;
+    }
 
     @PostMapping("/api/clients/current/cards")
-    public ResponseEntity<Object> createCards(@RequestParam CardColor cardColor, @RequestParam CardType cardType, Authentication authentication){
+    public ResponseEntity<Object> createCards(@RequestParam CardColor cardColor, @RequestParam CardType cardType, Authentication authentication) {
+        Client currentClient = getAuthenticatedClient(authentication);
 
-        Client clientCard = clientService.getClientByEmail(authentication.getName());
-
-        int cardCvv = CardUtils.getCvv();
-
-        String cardNumber = CardUtils.getCardNumber();
-
-        if(cardType == null || cardColor == null) {
-            return new ResponseEntity<>("Missing data", HttpStatus.FORBIDDEN);
-        }
-        if(clientCard.getCards().stream().filter(card -> card.getCardType().equals(cardType) && card.isStateOfCards()).count() >= 3){
-            return new ResponseEntity<>("You can only create 3 cards per type (credit and debit)", HttpStatus.FORBIDDEN);
-        }
-        if(clientCard.getCards().stream().anyMatch(card -> card.getCardColor().equals(cardColor) && card.getCardType().equals(cardType) && card.isStateOfCards())){
-            return new ResponseEntity<>("for each card you can only select one color", HttpStatus.FORBIDDEN);
+        if (cardType == null || cardColor == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Missing data");
         }
 
-        cardService.saveCard(new Card(clientCard, clientCard.toString(), cardType, cardColor, cardNumber,cardCvv,LocalDateTime.now(), LocalDateTime.now().plusYears(5),true));
-        return new ResponseEntity<>(HttpStatus.CREATED);
+        long activeCardsByType = currentClient.getCards().stream()
+                .filter(card -> card.getCardType().equals(cardType) && card.isStateOfCards())
+                .count();
+        if (activeCardsByType >= MAX_CARDS_PER_TYPE) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("You can only create 3 active cards per type");
+        }
+
+        boolean duplicatedColor = currentClient.getCards().stream()
+                .anyMatch(card -> card.getCardColor().equals(cardColor)
+                        && card.getCardType().equals(cardType)
+                        && card.isStateOfCards());
+        if (duplicatedColor) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Each active card type must use a different color");
+        }
+
+        Card card = new Card(
+                currentClient,
+                currentClient.toString(),
+                cardType,
+                cardColor,
+                CardUtils.getCardNumber(),
+                CardUtils.getCvv(),
+                LocalDateTime.now(),
+                LocalDateTime.now().plusYears(5),
+                true
+        );
+        cardService.saveCard(card);
+        return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 
     @PatchMapping("/api/clients/current/cards/state")
-    public ResponseEntity<Object> deleteCards(@RequestParam String number, Authentication authentication){
+    public ResponseEntity<Object> deleteCards(@RequestParam String number, Authentication authentication) {
+        Client currentClient = getAuthenticatedClient(authentication);
+        Card card = cardService.getCardByNumber(number);
 
-        Client clientCard = clientService.getClientByEmail(authentication.getName());
-        Card cardNumber =cardRepository.findByNumber(number);
-        if(clientCard == null){
-            return new ResponseEntity<>("missing client", HttpStatus.FORBIDDEN);
+        if (card == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Missing card number");
         }
 
-        if(cardNumber == null){
-            return new ResponseEntity<>("missing card number", HttpStatus.FORBIDDEN);
+        if (!currentClient.getCards().contains(card)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("The requested card was not found for this client");
         }
 
-        if(!clientCard.getCards().contains(cardNumber)){
-            return new ResponseEntity<>("the requested card is not found", HttpStatus.FORBIDDEN);
-        }
-
-        cardNumber.setStateOfCards(false);
-        cardService.saveCard(cardNumber);
-        return new ResponseEntity<>("your card is delete",HttpStatus.CREATED);
+        card.setStateOfCards(false);
+        cardService.saveCard(card);
+        return ResponseEntity.ok("Card deleted successfully");
     }
 
     @GetMapping("/api/cards")
-    public List<CardDTO> getLoans(){
+    public List<CardDTO> getLoans() {
         return cardService.getAllCards().stream().map(CardDTO::new).collect(toList());
     }
 
     @GetMapping("/api/cards/paged")
     public PageResponse<CardDTO> getCardsPaged(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size){
+            @RequestParam(defaultValue = "10") int size) {
         Pageable pageable = PageRequest.of(page, size);
         Page<Card> cardsPage = cardService.getAllCards(pageable);
         Page<CardDTO> dtoPage = cardsPage.map(CardDTO::new);
         return new PageResponse<>(dtoPage);
     }
 
+    private Client getAuthenticatedClient(Authentication authentication) {
+        return clientService.getClientByEmail(authentication.getName());
+    }
 }
